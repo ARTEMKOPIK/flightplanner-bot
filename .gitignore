@@ -1,8 +1,7 @@
+.pytest_cache/
 __pycache__/
 *.pyc
-.pytest_cache/
+.agent/
 .venv/
 data/
 .env
-.agent/
-*.sqlite3
