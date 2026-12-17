@@ -1,0 +1,16 @@
+services:
+  - type: web
+    name: flightplanner-bot
+    runtime: docker
+    plan: free
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: BOT_TOKEN
+        sync: false
+      - key: SIMBRIEF_USERNAME
+        sync: false
+      - key: SIMBRIEF_API_KEY
+        sync: false
+      - key: DB_PATH
+        value: /app/data/flightplanner.sqlite3
