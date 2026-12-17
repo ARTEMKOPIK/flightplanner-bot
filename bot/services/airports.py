@@ -115,15 +115,38 @@ def parse_airports_csv(text: str) -> list[Airport]:
     return result
 
 
+BUNDLED_CSV = Path(__file__).resolve().parents[2] / "data" / "airports.csv.gz"
+
+
+def _read_airports_text(path: Path) -> str:
+    if path.suffix == ".gz":
+        import gzip
+
+        with gzip.open(path, "rt", encoding="utf-8-sig") as handle:
+            return handle.read()
+    return path.read_text(encoding="utf-8-sig")
+
+
 @lru_cache(maxsize=8)
 def load_airports(csv_path: str = "") -> tuple[Airport, ...]:
-    """Загрузить справочник из CSV. Без файла используется встроенный список."""
+    """Загрузить справочник из CSV (или из встроенной сжатой базы).
+
+    Порядок: явный путь из AIRPORTS_CSV, затем встроенная база
+    ``data/airports.csv.gz``, затем короткий резервный список.
+    """
+    candidates: list[Path] = []
     if csv_path:
-        path = Path(csv_path)
-        if path.exists():
-            airports = parse_airports_csv(path.read_text(encoding="utf-8-sig"))
-            if airports:
-                return tuple(airports)
+        candidates.append(Path(csv_path))
+    candidates.append(BUNDLED_CSV)
+    for path in candidates:
+        try:
+            if not path.exists():
+                continue
+            airports = parse_airports_csv(_read_airports_text(path))
+        except (OSError, ValueError, EOFError):
+            continue
+        if airports:
+            return tuple(airports)
     return DEMO_AIRPORTS
 
 
@@ -149,26 +172,23 @@ class AirportIndex:
         q = (query or "").strip().lower()
         if not q:
             return []
-        exact: list[Airport] = []
-        starts: list[Airport] = []
-        contains: list[Airport] = []
+        type_rank = {"large_airport": 0, "medium_airport": 1, "small_airport": 2}
+        scored: list[tuple[int, int, int, Airport]] = []
         for ap in self.airports:
-            hay = f"{ap.ident} {ap.iata} {ap.name} {ap.municipality} {ap.country}".lower()
-            if not any(
-                q == v.lower()
-                for v in (ap.ident, ap.iata, ap.name)
-                if v
-            ):
-                if q in hay:
-                    if ap.ident.lower().startswith(q) or ap.iata.lower().startswith(q):
-                        starts.append(ap)
-                    else:
-                        contains.append(ap)
+            fields = [v.lower() for v in (ap.ident, ap.iata, ap.name, ap.municipality) if v]
+            if any(q == f for f in fields):
+                bucket = 0
+            elif any(f.startswith(q) for f in fields):
+                bucket = 1
+            elif q in " ".join(fields):
+                bucket = 2
             else:
-                exact.append(ap)
-            if len(exact) >= limit:
+                continue
+            scored.append((bucket, type_rank.get(ap.type, 3), 0 if ap.iata else 1, ap))
+            if bucket == 0 and len(scored) >= 50:
                 break
-        return (exact + starts + contains)[: max(0, limit)]
+        scored.sort(key=lambda item: item[:3])
+        return [item[3] for item in scored[: max(0, limit)]]
 
     def nearest(self, lat: float, lon: float, limit: int = 5) -> list[Airport]:
         return sorted(
